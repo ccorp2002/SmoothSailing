@@ -477,6 +477,7 @@ public class ShipPhysics {
         }
         if (this.loadTicks <= 22 && this.loadTicks >= 20) {
             if (ship.vehicle.isValid() && ship.vehicle != null && !ship.isSinking) {
+                this.detectNearbyEntities(getEntitiesAboard());
                 ship.displayHealth();
             }
         }
@@ -503,7 +504,7 @@ public class ShipPhysics {
         }
         boolean doFloatation = false;
         if (physicsInterval >= 40) {
-            if (!ship.isAirship && !ship.isLandcraft) {
+            if (!ship.isAirship) {
                 doFloatation = true;
             }
             physicsInterval = 0;
@@ -518,6 +519,8 @@ public class ShipPhysics {
         // Apply acceleration/deceleration based on input state
         if (!ship.isSinking) {
             if (ship.hasInputState()) {
+                if (ship.isLandcraft && !ShipCollision.isOnGround(ship)) doFloatation = true;
+                else if (!ship.isAirship && !ship.isLandcraft) doFloatation = true;
                 boolean backwards = false;
                 float accel = getMaxEngineSpeedFactor()+0.75f;
                 if (ship.driver != null && ship.driver instanceof Player) {
@@ -611,8 +614,7 @@ public class ShipPhysics {
             this.moving = false;
             return;
         }
-        detectNearbyEntities();
-        Collection<Entity> FILTERED_ENTS = ship.ENTITY_COMPOSITION.stream().filter(p -> p.isValid()).collect(Collectors.toList());
+        Collection<Entity> FILTERED_ENTS = getEntitiesAboard();
         final Location ABS_CENTER = new Location(ship.vehicle.getWorld(),0,0,0);
         // Move the vehicle
         boolean hasHorizontalMovement = (Math.abs(currentSpeed)) >= 0.25f;
@@ -635,8 +637,8 @@ public class ShipPhysics {
                 if (Math.abs(fz)<1) fz = 0;
             }
             if (hasVerticalMovement) fy = Math.round(CLAMP_VALUE(currentYVelocity, -4f, 4f));
-            if (hasVerticalMovement && !ship.isAirship && !ship.isLandcraft) fy = (float)handleBuoyancy(ship.getLocation(),false,-1d);
-            if (hasVerticalMovement && !ship.isAirship && !ship.isLandcraft) {
+            if (hasVerticalMovement && !ship.isAirship) fy = (float)handleBuoyancy(ship.getLocation(),false,-1d);
+            if (hasVerticalMovement && !ship.isAirship) {
                 fy = (double)Math.round(CLAMP_VALUE((float)fy, -4f, 4f));
                 if (fy > 0) {
                     fx = 0;
@@ -647,6 +649,9 @@ public class ShipPhysics {
                 fy = -3d;
             }
             Location offset = new Location(ship.getWorld(),fx,fy,fz);
+            if (ship.isLandcraft && !ShipCollision.isOnGround(ship,offset.toVector())) {
+                offset.setY(-1);
+            }
             this.move(pilot,offset,FILTERED_ENTS,ship.doGearsRequireFuel());
         }
         // Apply rotation
@@ -711,10 +716,7 @@ public class ShipPhysics {
                     collisionCount++;
                 }
             }
-            detectNearbyEntities();
-            List<Entity> FILTERED_ENTS = ship.ENTITY_COMPOSITION.stream()
-                    .filter(p -> p.isValid() && !ship.vehicle.equals(p) && (p.getWorld().equals(world)))
-                    .collect(Collectors.toList());
+            Collection<Entity> FILTERED_ENTS = getEntitiesAboard();
             if (collisionCount > 0 || ship.CHANGE_WORLD) {
                 if (SmoothSailingPlugin.DEBUG_DUMP) System.out.println("3D ROTATING COLLISION COUNT: "+collisionCount);
                 ship.setInputState(false, false, false, false);
@@ -826,11 +828,9 @@ public class ShipPhysics {
         int collisionCount = 0;
         boolean canEnterAt = true;
         if (ship.driver instanceof Player player) pilot = player;
-        detectNearbyEntities();
         final World world = ship.getWorld();
-        List<Entity> FILTERED_ENTS = ship.ENTITY_COMPOSITION.stream()
-                .filter(p -> p.isValid() && !ship.vehicle.equals(p) && (p.getWorld().equals(world) && p.getLocation().distance(CENTER_POINT) <= 7.5d))
-                .collect(Collectors.toList());
+        Collection<Entity> FILTERED_ENTS = getEntitiesAboard();
+        detectNearbyEntities(FILTERED_ENTS);
         final MobileBlockState[] TEMPS = MOVE_STATES.toArray(MobileBlockState[]::new);
         for (MobileBlockState st : TEMPS) {
             if (st == null) continue;
@@ -892,7 +892,7 @@ public class ShipPhysics {
         }
         ship.setProcessing(true);
         this.moving = true;
-        detectNearbyEntities();
+        detectNearbyEntities(FILTERED_ENTS);
         for (int indx = 0; indx < TEMPS.length; indx ++) {
             MobileBlockState st = TEMPS[indx];
             st = st.setShip(ship);
@@ -1065,6 +1065,10 @@ public class ShipPhysics {
                     this.currentYVelocity = 0f;
                     this.currentSpeed = 0f;
                     this.moving = false;
+                    com.ccorp2002.smoothsailing.region.TaskUtils.getRegionalScheduler(ship.vehicle.getLocation()).runTaskLater(()->{
+                        NmsUtils.sendBlockDataChanges(COLLISION_MAP.keySet(),null);
+                        NmsUtils.sendBlockDataChanges(COLLISION_MAP.values(),null);
+                    },15L);
                     return;
                 }
                 newLoc.setPitch(ship.vehicle.getPitch());
@@ -1091,7 +1095,6 @@ public class ShipPhysics {
                 final float yVelocity = this.currentYVelocity;
                 ship.setProcessing(true);
                 this.moving = true;
-                detectNearbyEntities();
                 this.currentSpeed = 0f;
                 this.currentYVelocity = 0f;
                 //System.out.println("STARTING BLOCK COUNT: "+TEMPS.length);
@@ -1325,7 +1328,7 @@ public class ShipPhysics {
             collideEvent.callEvent();
             if (collideEvent.isCancelled()) {
                 offset = collideEvent.getLocation();  // Forcibly alter course
-            } else offset = ship.collision.detect(offset);  // Check and update course (figure out)
+            }
             ship.CHANGE_WORLD = !offset.getWorld().equals(ship.vehicle.getWorld());
             if (offset.getBlockX() == 0 && offset.getBlockY() == 0 && offset.getBlockZ() == 0 || ship.CHANGE_WORLD) {
                 ship.setInputState(false, false, false, false);
@@ -1338,6 +1341,7 @@ public class ShipPhysics {
                 return;
             }
         }
+        offset = ship.collision.detect(offset,ship.isLandcraft);  // Check and update course (figure out)
         fx = (offset.getBlockX());
         fy = (offset.getBlockY());
         fz = (offset.getBlockZ());
@@ -1402,6 +1406,10 @@ public class ShipPhysics {
             if (collisionCount > 0) {
                 NmsUtils.sendBlockDataChanges(COLLISION_MAP.keySet(),COLLIDED_HULL);
                 NmsUtils.sendBlockDataChanges(COLLISION_MAP.values(),COLLIDED_OTHER);
+                com.ccorp2002.smoothsailing.region.TaskUtils.getRegionalScheduler(ship.vehicle.getLocation()).runTaskLater(()->{
+                    NmsUtils.sendBlockDataChanges(COLLISION_MAP.keySet(),null);
+                    NmsUtils.sendBlockDataChanges(COLLISION_MAP.values(),null);
+                },15L);
             }
         }
         if (collisionCount > 0 || ship.CHANGE_WORLD) {
@@ -1418,7 +1426,6 @@ public class ShipPhysics {
         ship.setProcessing(true);
         this.moving = true;
         //Runnable runMe = () -> {
-        detectNearbyEntities();
         if (SmoothSailingPlugin.DEBUG || SmoothSailingPlugin.DEBUG_DUMP) System.out.println("MOVEMENT VECTOR?: "+offsetf.toVector().toString());
         //boolean isShipBobbingUp = offsetf.getBlockY() > 0 && !ship.isAirship;
         ship.sendVoids(Arrays.asList(TEMPS));
@@ -1510,8 +1517,8 @@ public class ShipPhysics {
         },(long)(MOVEMENT_COOLDOWN+5l));
     }
 
-    public static void rotateSubship2d(ShipInstance parent, Location CENTER_POINT, String LEFT_RIGHT, Collection<Block> BLOCKS) {
-        if (!parent.isNotProcessing() || parent.physics.moving) return;
+    public static ShipInstance rotateSubship2d(ShipInstance parent, Location CENTER_POINT, String LEFT_RIGHT, Collection<Block> BLOCKS) {
+        if (!parent.isNotProcessing() || parent.physics.moving) return null;
         if (LEFT_RIGHT == null || LEFT_RIGHT.isEmpty()) {
             LEFT_RIGHT = "NONE";
         }
@@ -1532,14 +1539,15 @@ public class ShipPhysics {
             parent.physics.moving = false;
             parent.setProcessing(false);
         },(long)(parent.physics.MOVEMENT_COOLDOWN)+2l);
+        return child;
     }
 
-    public static void extendSubship2d(ShipInstance parent, Location CENTER_POINT, Vector AXIS, Collection<Block> BLOCKS) {
-        extendSubship2d(parent,CENTER_POINT,AXIS,BLOCKS,true);
+    public static ShipInstance extendSubship2d(ShipInstance parent, Location CENTER_POINT, Vector AXIS, Collection<Block> BLOCKS) {
+        return extendSubship2d(parent,CENTER_POINT,AXIS,BLOCKS,true);
     }
 
-    public static void extendSubship2d(ShipInstance parent, Location CENTER_POINT, Vector AXIS, Collection<Block> BLOCKS, boolean reconnect) {
-        if (!parent.isNotProcessing() || parent.physics.moving) return;
+    public static ShipInstance extendSubship2d(ShipInstance parent, Location CENTER_POINT, Vector AXIS, Collection<Block> BLOCKS, boolean reconnect) {
+        if (!parent.isNotProcessing() || parent.physics.moving) return null;
         parent.physics.moving = true;
         parent.setProcessing(true);
         final ShipInstance child = SmoothSailingPlugin.getInstance().getShipWheelManager().assembleFromBlocks(null,CENTER_POINT,BLOCKS);
@@ -1569,6 +1577,7 @@ public class ShipPhysics {
                 child.setProcessing(false);
             },(long)(parent.physics.MOVEMENT_COOLDOWN)+2l);
         }
+        return child;
     }
 
     public Set<Vector> getInteriorLocs() {
@@ -1622,7 +1631,8 @@ public class ShipPhysics {
         if (world == null) return false;
         //if (m.id.equalsIgnoreCase("void")) return fluidY;
         boolean foundOne = false;
-        BoundingBox bbox = ship.getBoundingBox();
+        BoundingBox bbox = ship.bbox;
+        if (bbox == null) return false;
         for (Location b : outsideBlocks) {
             BlockData data = NmsUtils.toBukkitBlockDataFast(b);
             if (data.getMaterial().isAir()) continue;
@@ -1642,7 +1652,8 @@ public class ShipPhysics {
         if (world == null) return false;
         //if (m.id.equalsIgnoreCase("void")) return fluidY;
         boolean foundOne = false;
-        BoundingBox bbox = ship.getBoundingBox();
+        BoundingBox bbox = ship.bbox;
+        if (bbox == null) return false;
         for (Vector b : outsideBlocks) {
             BlockData data = NmsUtils.toBukkitBlockDataFast(world,b);
             if (data.getMaterial().isAir()) continue;
@@ -2186,29 +2197,45 @@ public class ShipPhysics {
         //ship.FLUIDS.internalMap.keySet().removeIf(key -> !(MobileBlockState.doesShipHave(ship,MobileBlockState.unpackLocation(key,ship.getWorld()))));
     }
 
+    public Collection<Entity> getEntitiesAboard() {
+        if (ship.CHANGE_WORLD) return new ArrayList<Entity>();
+        else if (ship.vehicle == null) return new ArrayList<Entity>();
+        else if (ship.vehicle.isDead()) return new ArrayList<Entity>();
+        final Set<Entity> nearbyEntities = new HashSet<>();
+        nearbyEntities.add(ship.vehicle);
+        if (ship.driver != null) nearbyEntities.add(ship.driver);
+        final Vector belowCheck = new Vector(0d,-0.75d,0d);
+        final World world = ship.getWorld();
+        BoundingBox box = ship.bbox;
+        if (box == null) return new ArrayList<Entity>();
+        for (Entity entity : world.getNearbyEntities(box)) {
+            if (entity == null) continue;
+            Vector entVec = entity.getLocation().toVector();
+            if (box.contains(entVec)) {
+                if (entity.getVehicle() != null) continue;
+                Vector checkVec = entVec.clone().add(belowCheck);
+                BlockData SURFACE = NmsUtils.toBukkitBlockDataFast(world,checkVec);
+                if (!isDataMedium(SURFACE) && !SURFACE.getMaterial().isAir()) nearbyEntities.add(entity);
+                else {
+                    SURFACE = NmsUtils.toBukkitBlockDataFast(world,entVec);
+                    if (!isDataMedium(SURFACE) && !SURFACE.getMaterial().isAir()) nearbyEntities.add(entity);
+                }
+            }
+        }
+        return nearbyEntities;
+    }
+
+    public void detectNearbyEntities(Collection<Entity> nearbyEntities) {
+        ship.ENTITY_COMPOSITION.clear();
+        ship.ENTITY_COMPOSITION.addAll(nearbyEntities);
+    }
+
     public void detectNearbyEntities() {
         if (ship.CHANGE_WORLD) return;
         else if (ship.vehicle == null) return;
         else if (ship.vehicle.isDead()) return;
         com.ccorp2002.smoothsailing.region.TaskUtils.getEntityScheduler(ship.vehicle).runTask(()->{
-            final List<Entity> nearbyEntities = new ArrayList<>();
-            nearbyEntities.add(ship.vehicle);
-            nearbyEntities.addAll(ship.ENTITY_COMPOSITION);
-            if (ship.driver != null) nearbyEntities.add(ship.driver);
-            final Vector belowCheck = new Vector(0d,-0.75d,0d);
-            final World world = ship.getWorld();
-            BoundingBox box = ship.getBoundingBox().expand(0.5d,1.5d,0.5d);
-            if (box != null) ship.ENTITY_COMPOSITION.addAll(world.getNearbyEntities(box));
-            for (Entity entity : ship.ENTITY_COMPOSITION) {
-                if (entity == null) continue;
-                if (box.overlaps(entity.getBoundingBox())) {
-                    Vector checkVec = entity.getLocation().toVector().add(belowCheck);
-                    if (!isDataMedium(NmsUtils.toBukkitBlockDataFast(world,checkVec))) nearbyEntities.add(entity);
-                }
-            }
-            ship.ENTITY_COMPOSITION.clear();
-            ship.ENTITY_COMPOSITION.addAll(nearbyEntities);
-            nearbyEntities.clear();
+            detectNearbyEntities(getEntitiesAboard());
         });
     }
 }

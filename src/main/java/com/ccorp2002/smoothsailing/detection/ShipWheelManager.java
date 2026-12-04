@@ -449,7 +449,7 @@ public class ShipWheelManager {
         if (player != null) {
             actor = player;
         }
-        com.ccorp2002.smoothsailing.event.ShipAssembleEvent asevent = new com.ccorp2002.smoothsailing.event.ShipAssembleEvent(ship,model.blocks,ship.vehicle.getLocation().toBlockLocation(),actor);
+        com.ccorp2002.smoothsailing.event.ShipAssembleEvent asevent = new com.ccorp2002.smoothsailing.event.ShipAssembleEvent(ship,model.blocks,wheelLoc,actor);
         asevent.callEvent();
         //System.out.println("INI: Y "+newLoc.getYaw()+" / P"+newLoc.getPitch());
         if (asevent.isCancelled()) {

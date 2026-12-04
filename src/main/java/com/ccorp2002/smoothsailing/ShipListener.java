@@ -742,12 +742,12 @@ public class ShipListener implements Listener {
         Block block = event.getClickedBlock();
         if (block == null) return;
         Player player = event.getPlayer();
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK && event.getAction() != Action.RIGHT_CLICK_AIR) return;
         if (isShipWheelBlock(block)) {
-            if (event.getAction() != Action.RIGHT_CLICK_BLOCK && event.getAction() != Action.RIGHT_CLICK_AIR) return;
+            if (player.isSneaking()) return;
             BlockFace facing = DirectionalUtils.getBlockDataFace(block.getBlockData());
             if (facing == BlockFace.SELF) return;
             // Cancel event to prevent other plugins (like HeadSmith) from also handling this
-            if (player.isSneaking() && block.getType() == Material.LECTERN) return;
             ShipWheelManager manager = ((SmoothSailingPlugin) plugin).getShipWheelManager();
             ShipWheelData wheelData = manager.getWheelAt(block.getLocation());
             if (wheelData != null) {

@@ -66,7 +66,7 @@ public class SignFunctions implements Listener {
 
     public static String DETACH_HEADER = "[detach]";
 
-    @EventHandler(priority = org.bukkit.event.EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = org.bukkit.event.EventPriority.HIGH, ignoreCancelled = false)
     public void onUseShipSignFunction(PlayerInteractEvent event) {
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK && event.getAction() != Action.LEFT_CLICK_BLOCK) return;
         Block block = event.getClickedBlock();
@@ -83,6 +83,8 @@ public class SignFunctions implements Listener {
                 RUN_EXTEND_AT(event);
             } else if ((!DETACH_HEADER.isEmpty() && DETACH_HEADER != null) && HEADER.equalsIgnoreCase(DETACH_HEADER)) {
                 RUN_DETACH_AT(event);
+            } else if ((!REMOTE_HEADER.isEmpty() && REMOTE_HEADER != null) && HEADER.equalsIgnoreCase(REMOTE_HEADER)) {
+                REMOTE_SIGN_AT(event, signState);
             }
         }
     }
@@ -91,19 +93,21 @@ public class SignFunctions implements Listener {
         Block block = event.getClickedBlock();
         final Player player = event.getPlayer();
         ShipInstance ship = MobileBlockState.getShipFromLoc(signState.getLocation());
-        if (ship == null) {
-            return;
-        }
+        if (ship == null) return;
         event.setCancelled(true);
+        String targetText = ChatColor.stripColor(signState.getLine(1));;
         Collection<MobileBlockState> STATES = ship.getBlockName("SIGN");
-        String targetText = "";
+        if (SmoothSailingPlugin.DEBUG) System.out.println("FOUND OTHER SIGNS? "+STATES.size());
+        int foundCounter = 0;
+        int foundAmount = STATES.size();
         for (MobileBlockState st : STATES) {
             Block b = st.getBlock();
             if (!(b.getState(false) instanceof Sign ts)) continue;
-            for (int i = 0; i < 4; i++) {
+            for (int i = 2; i < 4; i++) {
                 if (targetText.isEmpty()) targetText = ChatColor.stripColor(signState.getLine(i));
                 if (isEqualSign(ts, targetText)) {
                     if (!isForbidden(ts)) {
+                        foundCounter++;
                         final PlayerInteractEvent clicked = new PlayerInteractEvent(event.getPlayer(), event.getAction(), ItemStack.empty(), b, event.getBlockFace());
                         if (i == 0) {
                             if ((!TURRET_HEADER.isEmpty() && TURRET_HEADER != null) && targetText.equalsIgnoreCase(TURRET_HEADER)) {
@@ -113,16 +117,21 @@ public class SignFunctions implements Listener {
                             } else if ((!DETACH_HEADER.isEmpty() && DETACH_HEADER != null) && targetText.equalsIgnoreCase(DETACH_HEADER)) {
                                 RUN_DETACH_AT(clicked);
                             } else {
-                                Bukkit.getServer().getPluginManager().callEvent(clicked);
+                                com.ccorp2002.smoothsailing.region.TaskUtils.getRegionalScheduler(ship.getLocation()).runTaskLater(()->{
+                                    clicked.callEvent();
+                                }, (Math.abs(foundCounter - foundAmount)+3L));
                             }
                         } else {
-                            Bukkit.getServer().getPluginManager().callEvent(clicked);
+                            com.ccorp2002.smoothsailing.region.TaskUtils.getRegionalScheduler(ship.getLocation()).runTaskLater(()->{
+                                clicked.callEvent();
+                            }, (Math.abs(foundCounter - foundAmount)+3L));
                         }
                     }
+                    targetText = "";
                 }
-
             }
         }
+        if (SmoothSailingPlugin.DEBUG) System.out.println("ACTIVATED OTHER SIGNS? "+foundCounter);
     }
 
     public static boolean isForbidden(Sign test) {

@@ -109,8 +109,7 @@ public class ShipInstance {
     public BoundingBox bbox = null;
 
     public void calculateBoundingBox() {
-        this.bbox = null;
-        this.bbox = new BoundingBox(minX(), minY(), minZ(), maxX(), maxY()+1.5, maxZ());
+        this.bbox = new BoundingBox(minX(), minY(), minZ(), maxX(), maxY(), maxZ());
     }
 
     public void updateBoundingBox(Vector pos1, Vector pos2) {
@@ -656,8 +655,9 @@ public class ShipInstance {
         this.isAirship = (model.getDensity() < airDensity());
 
         if (wheelCount >= 2) {
-            isLandcraft = true;
-            isAirship = false;
+            this.isLandcraft = true;
+            this.isAirship = false;
+            this.model.waterFloatOffset = (float)-(this.maxY() - this.minY());
         }
         this.physics = new ShipPhysics(this);
         if (ShipInstance.this.engineCount <= 0) {
@@ -681,7 +681,7 @@ public class ShipInstance {
         SmoothSailingPlugin.DEBUG_DUMP = false;
         this.physics.getInteriorLocs().forEach(blk -> {
             if (blk == null) return;
-            MobileBlockState movingState = new MobileBlockState(blk);
+            MobileBlockState movingState = new MobileBlockState(blk.toLocation(this.getWorld()));
             movingState.resetHealth(1);
             movingState.shipRef = new java.lang.ref.WeakReference<>(this);
             this.BLOCK_STATES.add(movingState);
@@ -720,6 +720,7 @@ public class ShipInstance {
             }
             ShipInstance.this.displayGears();
             this.updateWaterLogging(true);
+            physics.detectNearbyEntities();
             Runnable RUN_ME_2 = new Runnable() {
                 @Override
                 public void run() {
@@ -961,8 +962,13 @@ public class ShipInstance {
                 break;
             }
         }
-        if (m.id.equalsIgnoreCase("void")) waterLine = ShipInstance.this.physics.CURRENT_FLUID_LEVEL;
-        ShipInstance.this.physics.CURRENT_FLUID_LEVEL = waterLine;
+        if (m == null) {
+            ShipInstance.this.physics.CURRENT_FLUID_LEVEL = this.minY() - 5;
+            FLUID_BLOCK = ShipPhysics.VOID;
+        } else {
+            if (m.id.equalsIgnoreCase("void")) waterLine = ShipInstance.this.physics.CURRENT_FLUID_LEVEL;
+            ShipInstance.this.physics.CURRENT_FLUID_LEVEL = waterLine;
+        }
         if (init) {
             final BlockData F_FLUID = FLUID_BLOCK;
             this.BLOCK_STATES.forEach(st -> {
@@ -1695,7 +1701,9 @@ public class ShipInstance {
         final MobileBlockState.MobileStateSet BLOCKS = new MobileBlockState.MobileStateSet(2500,0.75f);
         if (TEST == null) return BLOCKS;
         this.BLOCK_STATES.forEach(state -> {
-            if (!state.isDead() && PDCUtils.containsIgnoreCase(TEST,state.getBlockData().getMaterial().toString())) BLOCKS.add(state);
+            String found = state.getBlockData().getMaterial().toString();
+            boolean matTest = PDCUtils.containsIgnoreCase(TEST,found) || PDCUtils.containsIgnoreCase(found,TEST);
+            if (!state.isDead() && matTest) BLOCKS.add(state);
         });
         return BLOCKS;
     }

@@ -5,6 +5,7 @@ import com.ccorp2002.smoothsailing.detection.ShipWheelData;
 import com.ccorp2002.smoothsailing.detection.ShipWheelManager;
 import com.ccorp2002.smoothsailing.utils.claims.IClaimInterface;
 import com.ccorp2002.smoothsailing.utils.claims.WorldGuardInterface;
+import com.ccorp2002.smoothsailing.utils.claims.TANInterface;
 import com.ccorp2002.smoothsailing.utils.claims.TownyInterface;
 import com.ccorp2002.smoothsailing.utils.InventoryUtil;
 import com.ccorp2002.smoothsailing.utils.CannonsUtils;
@@ -90,6 +91,9 @@ public class SmoothSailingPlugin extends JavaPlugin {
         this.CLAIM_INTEFACES = new ArrayList<>();
         if (Bukkit.getPluginManager().getPlugin("Towny") != null) {
             this.CLAIM_INTEFACES.add(new TownyInterface());
+        }
+        if (Bukkit.getPluginManager().getPlugin("TownsAndNations") != null) {
+            this.CLAIM_INTEFACES.add(new TANInterface());
         }
         if (Bukkit.getPluginManager().getPlugin("WorldGuard") != null) {
             if (this.getConfig().getConfigurationSection("worldguard").getBoolean("enabled",false)) {
